@@ -1,0 +1,13 @@
+node_modules/
+build/
+dist/
+coverage/
+.DS_Store
+*.log
+.env*
+!.env.example
+
+# Local agent & planning docs
+DESIGN.md
+AGENTS.md
+PROGRESS.md

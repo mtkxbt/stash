@@ -1,0 +1,287 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme inline {
+  --font-brand: "Google Sans Flex", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Google Sans Flex", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Google Sans Flex", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Google Sans Flex", ui-sans-serif, system-ui, sans-serif;
+
+  --color-canvas: var(--theme-canvas);
+  --color-surface: var(--theme-surface);
+  --color-surface-subtle: var(--theme-surface-subtle);
+  --color-pearl: var(--theme-pearl);
+  --color-border-hairline: var(--theme-border-hairline);
+  --color-ink: var(--theme-ink);
+  --color-ink-muted: var(--theme-ink-muted);
+
+  --color-accent: var(--theme-accent);
+  --color-accent-hover: var(--theme-accent-hover);
+  --color-accent-border: var(--theme-accent-border);
+  --color-on-accent: var(--theme-on-accent);
+  --color-accent-soft: var(--theme-accent-soft);
+  --color-accent-ink: var(--theme-accent-ink);
+  --color-focus-ring: var(--theme-focus-ring);
+
+  --color-danger: var(--theme-danger);
+  --color-danger-fill: var(--theme-danger-fill);
+  --color-on-danger: var(--theme-on-danger);
+  --color-danger-soft: var(--theme-danger-soft);
+  --color-backdrop: var(--theme-backdrop);
+
+  --color-active: var(--theme-active);
+  --color-active-soft: var(--theme-active-soft);
+  --color-expiring: var(--theme-expiring);
+  --color-expiring-soft: var(--theme-expiring-soft);
+}
+
+@layer base {
+  :root {
+    --theme-canvas: #f8f9fa;
+    --theme-surface: #fff;
+    --theme-surface-subtle: #f1f3f5;
+    --theme-pearl: #f4f5f6;
+    --theme-border-hairline: #e5e8eb;
+    --theme-ink: #04111d;
+    --theme-ink-muted: #646d75;
+    --theme-accent: #0086ff;
+    --theme-accent-hover: #0073e6;
+    --theme-accent-border: transparent;
+    --theme-on-accent: #fff;
+    --theme-accent-soft: #0086ff1a;
+    --theme-accent-ink: #0086ff;
+    --theme-focus-ring: #0086ff;
+    --theme-danger: #d70015;
+    --theme-danger-fill: #d70015;
+    --theme-on-danger: #fff;
+    --theme-danger-soft: #d7001514;
+    --theme-backdrop: #04111d7a;
+
+    --theme-active: #15803d;
+    --theme-active-soft: #15803d14;
+    --theme-expiring: #b45309;
+    --theme-expiring-soft: #b4530916;
+
+    color-scheme: light;
+  }
+
+  .dark {
+    --theme-canvas: #101011;
+    --theme-surface: #18191c;
+    --theme-surface-subtle: #202225;
+    --theme-pearl: #202225;
+    --theme-border-hairline: #2d3139;
+    --theme-ink: #fff;
+    --theme-ink-muted: #8a939b;
+    --theme-accent: #0086ff;
+    --theme-accent-hover: #1a94ff;
+    --theme-accent-border: #ffffff24;
+    --theme-on-accent: #fff;
+    --theme-accent-soft: #0086ff29;
+    --theme-accent-ink: #0086ff;
+    --theme-focus-ring: #0086ff;
+    --theme-danger: #ff6961;
+    --theme-danger-fill: #d70015;
+    --theme-on-danger: #fff;
+    --theme-danger-soft: #ff453a29;
+    --theme-backdrop: #000000b8;
+
+    --theme-active: #4ade80;
+    --theme-active-soft: #22c55e24;
+    --theme-expiring: #fbbf24;
+    --theme-expiring-soft: #f59e0b24;
+
+    color-scheme: dark;
+  }
+
+  html {
+    font-family: var(--font-sans);
+    background-color: var(--theme-canvas);
+    color: var(--theme-ink);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    scroll-behavior: smooth;
+  }
+
+  /* Hide bulky native scrollbars globally while preserving wheel, trackpad, and touch scrolling */
+  html,
+  body,
+  * {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+
+  html::-webkit-scrollbar,
+  body::-webkit-scrollbar,
+  *::-webkit-scrollbar {
+    display: none;
+    width: 0;
+    height: 0;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4,
+  .font-display {
+    font-family: var(--font-display);
+  }
+
+  .dark body {
+    letter-spacing: 0.005em;
+  }
+
+  .tabular-nums,
+  .font-mono {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@keyframes stash-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes stash-fade-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes stash-modal-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes stash-modal-out {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(6px) scale(0.975);
+  }
+}
+
+@keyframes stash-sidebar-in {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+@keyframes stash-sidebar-out {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-100%);
+  }
+}
+
+@keyframes stash-menu-down {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes stash-menu-up {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes stash-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-stash-fade {
+  animation: stash-fade-in 180ms cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
+}
+
+.animate-stash-fade-out {
+  animation: stash-fade-out 160ms cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
+}
+
+.animate-stash-sheet {
+  animation: stash-modal-in 200ms cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
+}
+
+.animate-stash-sheet-out {
+  animation: stash-modal-out 160ms cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
+}
+
+.animate-stash-sidebar {
+  animation: stash-sidebar-in 220ms cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
+}
+
+.animate-stash-sidebar-out {
+  animation: stash-sidebar-out 180ms cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
+}
+
+.animate-stash-menu {
+  transform-origin: top center;
+  animation: stash-menu-down 160ms cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
+}
+
+.animate-stash-menu-up {
+  transform-origin: bottom center;
+  animation: stash-menu-up 160ms cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
+}
+
+.animate-stash-toast {
+  animation: stash-toast-in 200ms cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
+}
+
+/* Crisp uniform easing for interactive transitions */
+button,
+a,
+input,
+textarea {
+  transition-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
+  transition-duration: 160ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
