@@ -21,6 +21,11 @@ export function AuthScreen({
   theme,
   onToggleTheme,
 }: AuthScreenProps) {
+  const allowSignup =
+    String(import.meta.env.VITE_ALLOW_SIGNUP ?? '').trim().toLowerCase() === 'true';
+  const currentMode: AuthViewMode =
+    mode === 'signup' && !allowSignup ? 'login' : mode;
+
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -29,6 +34,7 @@ export function AuthScreen({
   const [notice, setNotice] = useState<string | null>(null);
 
   const switchMode = (next: AuthViewMode) => {
+    if (next === 'signup' && !allowSignup) return;
     setError(null);
     setNotice(null);
     setPassword('');
@@ -45,7 +51,7 @@ export function AuthScreen({
     setSubmitting(true);
 
     try {
-      if (mode === 'login') {
+      if (currentMode === 'login') {
         const { error: signInError } = await supabase.auth.signInWithPassword({
           email: email.trim(),
           password,
@@ -53,7 +59,7 @@ export function AuthScreen({
         if (signInError) {
           setError(signInError.message);
         }
-      } else if (mode === 'signup') {
+      } else if (currentMode === 'signup') {
         if (password.length < 6) {
           setError('Password must be at least 6 characters.');
           return;
@@ -65,7 +71,7 @@ export function AuthScreen({
         if (signUpError) {
           setError(signUpError.message);
         }
-      } else if (mode === 'forgot') {
+      } else if (currentMode === 'forgot') {
         const { error: resetError } = await supabase.auth.resetPasswordForEmail(
           email.trim(),
           {
@@ -77,7 +83,7 @@ export function AuthScreen({
         } else {
           setNotice('Password reset link sent.');
         }
-      } else if (mode === 'reset') {
+      } else if (currentMode === 'reset') {
         if (password.length < 6) {
           setError('Password must be at least 6 characters.');
           return;
@@ -104,20 +110,20 @@ export function AuthScreen({
   };
 
   const title =
-    mode === 'signup'
+    currentMode === 'signup'
       ? 'Create Account'
-      : mode === 'forgot'
+      : currentMode === 'forgot'
         ? 'Forgot Password'
-        : mode === 'reset'
+        : currentMode === 'reset'
           ? 'Reset Password'
           : 'Sign In';
 
   const submitLabel =
-    mode === 'signup'
+    currentMode === 'signup'
       ? 'Sign Up'
-      : mode === 'forgot'
+      : currentMode === 'forgot'
         ? 'Send Link'
-        : mode === 'reset'
+        : currentMode === 'reset'
           ? 'Update Password'
           : 'Sign In';
 
@@ -179,7 +185,7 @@ export function AuthScreen({
               )}
 
               <form onSubmit={handleSubmit} className="mt-4 space-y-3">
-                {mode !== 'reset' && (
+                {currentMode !== 'reset' && (
                   <input
                     id="auth-email"
                     type="email"
@@ -193,11 +199,11 @@ export function AuthScreen({
                   />
                 )}
 
-                {mode !== 'forgot' && (
+                {currentMode !== 'forgot' && (
                   <input
                     id="auth-password"
                     type="password"
-                    autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+                    autoComplete={currentMode === 'login' ? 'current-password' : 'new-password'}
                     required
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
@@ -207,7 +213,7 @@ export function AuthScreen({
                   />
                 )}
 
-                {mode === 'reset' && (
+                {currentMode === 'reset' && (
                   <input
                     id="auth-confirm-password"
                     type="password"
@@ -236,8 +242,8 @@ export function AuthScreen({
                 </button>
               </form>
 
-              <div className="mt-4 flex items-center justify-between gap-2 text-sm text-ink-muted">
-                {mode === 'login' && (
+              <div className={`mt-4 flex items-center gap-2 text-sm text-ink-muted ${allowSignup ? 'justify-between' : 'justify-center'}`}>
+                {currentMode === 'login' && (
                   <>
                     <button
                       type="button"
@@ -246,17 +252,19 @@ export function AuthScreen({
                     >
                       Forgot Password?
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => switchMode('signup')}
-                      className="rounded-[6px] border border-transparent px-1 py-0.5 font-medium text-accent-ink transition-opacity hover:opacity-80 focus-visible:border-focus-ring focus-visible:outline-none focus-visible:shadow-none"
-                    >
-                      Create Account
-                    </button>
+                    {allowSignup && (
+                      <button
+                        type="button"
+                        onClick={() => switchMode('signup')}
+                        className="rounded-[6px] border border-transparent px-1 py-0.5 font-medium text-accent-ink transition-opacity hover:opacity-80 focus-visible:border-focus-ring focus-visible:outline-none focus-visible:shadow-none"
+                      >
+                        Create Account
+                      </button>
+                    )}
                   </>
                 )}
 
-                {mode === 'signup' && (
+                {currentMode === 'signup' && (
                   <button
                     type="button"
                     onClick={() => switchMode('login')}
@@ -266,7 +274,7 @@ export function AuthScreen({
                   </button>
                 )}
 
-                {(mode === 'forgot' || mode === 'reset') && (
+                {(currentMode === 'forgot' || currentMode === 'reset') && (
                   <button
                     type="button"
                     onClick={() => switchMode('login')}
