@@ -1,5 +1,5 @@
 -- Stash — Idempotent upgrade for databases created before Phase 42
--- Run in the Supabase SQL Editor. Safe to run repeatedly.
+-- Run in the project SQL Editor. Safe to run repeatedly.
 -- Does not recreate tables or delete user data.
 
 -- =============================================================================

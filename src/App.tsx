@@ -52,6 +52,25 @@ function sortCategories(list: CategoryRecord[]): CategoryRecord[] {
   );
 }
 
+function buildFaviconDataUrl(isDark: boolean): string {
+  const badgeColor = isDark ? '#FFFFFF' : '#111111';
+  const glyphColor = isDark ? '#111111' : '#FFFFFF';
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none"><circle cx="16" cy="16" r="16" fill="${badgeColor}"/><rect x="6" y="8" width="20" height="4" rx="1.5" fill="${glyphColor}"/><rect x="8" y="14" width="16" height="10" rx="2" fill="${glyphColor}"/><rect x="12" y="18" width="8" height="2" rx="1" fill="${badgeColor}"/></svg>`;
+  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+}
+
+function applyFavicon(isDark: boolean): void {
+  const href = buildFaviconDataUrl(isDark);
+  document.querySelectorAll<HTMLLinkElement>('link[rel~="icon"]').forEach((link) => {
+    link.remove();
+  });
+  const link = document.createElement('link');
+  link.rel = 'icon';
+  link.type = 'image/svg+xml';
+  link.href = href;
+  document.head.appendChild(link);
+}
+
 export default function App() {
   const [authLoading, setAuthLoading] = useState(isSupabaseConfigured);
   const [user, setUser] = useState<User | null>(null);
@@ -91,7 +110,7 @@ export default function App() {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
-  // Sync theme class to <html> element and persist locally
+  // Sync theme class and persist locally
   useEffect(() => {
     const root = document.documentElement;
     if (preferences.theme === 'dark') {
@@ -102,7 +121,16 @@ export default function App() {
     saveLocalPreferences({ theme: preferences.theme });
   }, [preferences.theme]);
 
-  // Listen to Supabase auth state
+  // Keep the favicon synced to the browser/system color scheme, independent of the app theme
+  useEffect(() => {
+    const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
+    const syncFavicon = () => applyFavicon(mediaQuery.matches);
+    syncFavicon();
+    mediaQuery.addEventListener('change', syncFavicon);
+    return () => mediaQuery.removeEventListener('change', syncFavicon);
+  }, []);
+
+  // Listen for auth state changes
   useEffect(() => {
     if (!supabase) {
       setAuthLoading(false);
@@ -145,7 +173,7 @@ export default function App() {
     };
   }, []);
 
-  // Hydrate user's items & categories from Supabase
+  // Hydrate the user's items and categories
   useEffect(() => {
     if (!user || authMode === 'reset') return;
 

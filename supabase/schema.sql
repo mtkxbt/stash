@@ -1,5 +1,5 @@
--- Stash — Supabase Database & Storage Schema
--- Run this entire script once in your Supabase project's SQL Editor.
+-- Stash — Database & Storage Schema
+-- Run this entire script once in the project's SQL Editor.
 
 -- Enable UUID generation
 create extension if not exists "pgcrypto";
