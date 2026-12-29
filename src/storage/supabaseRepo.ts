@@ -1,3 +1,11 @@
+import {
+  decryptJson,
+  decryptReceiptBytes,
+  encryptJson,
+  encryptReceiptBytes,
+  isEncryptedReceiptBytes,
+  type VaultRecord,
+} from '../crypto/vault';
 import { supabase } from '../lib/supabase';
 import {
   ALLOWED_RECEIPT_MIME_TYPES,
@@ -29,6 +37,7 @@ interface ItemRow {
   warranty_unit: string;
   serial_number: string;
   notes: string;
+  encrypted_data?: string | null;
   receipt_path: string | null;
   receipt_name: string | null;
   receipt_mime_type: string | null;
@@ -42,25 +51,55 @@ interface CategoryRow {
   id: string;
   user_id: string;
   name: string;
+  encrypted_data?: string | null;
   is_default: boolean;
   created_at: string;
 }
 
-const MIME_TO_EXT: Record<string, string> = {
-  'image/jpeg': '.jpg',
-  'image/png': '.png',
-  'image/webp': '.webp',
-  'image/heic': '.heic',
-  'image/heif': '.heif',
-  'application/pdf': '.pdf',
-};
+interface VaultRow {
+  user_id: string;
+  kdf_algorithm: string;
+  kdf_iterations: number;
+  passphrase_salt: string;
+  passphrase_iv: string;
+  passphrase_wrapped_dek: string;
+  recovery_iterations: number;
+  recovery_salt: string;
+  recovery_iv: string;
+  recovery_wrapped_dek: string;
+  created_at: string;
+  updated_at: string;
+}
 
-function getSafeExtension(file: File): string {
-  const mapped = MIME_TO_EXT[file.type];
-  if (mapped) return mapped;
-  const match = file.name.toLowerCase().match(/\.(jpe?g|png|webp|heic|heif|pdf)$/);
-  if (!match) return '.bin';
-  return match[0] === '.jpeg' ? '.jpg' : match[0];
+interface EncryptedCategoryPayload {
+  name: string;
+}
+
+interface EncryptedItemPayload {
+  name: string;
+  category: string;
+  store: string;
+  purchaseDate: string;
+  price: number;
+  currency: CurrencyCode;
+  warrantyValue: number;
+  warrantyUnit: WarrantyUnit;
+  serialNumber: string;
+  notes: string;
+  receipt: ReceiptMeta | null;
+}
+
+export interface LoadedUserData {
+  items: StashItem[];
+  categories: CategoryRecord[];
+  legacyItemIds: string[];
+  legacyCategoryIds: string[];
+  skippedCount: number;
+}
+
+export interface SaveItemResult {
+  item: StashItem;
+  legacyReceiptPending: boolean;
 }
 
 function getMimeType(file: File): string {
@@ -76,16 +115,52 @@ function getMimeType(file: File): string {
   return 'image/jpeg';
 }
 
-function isSafeHttpUrl(rawUrl: string): boolean {
-  try {
-    const parsed = new URL(rawUrl);
-    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
-  } catch {
-    return false;
-  }
+function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
+  const copy = new Uint8Array(bytes.length);
+  copy.set(bytes);
+  return copy.buffer;
 }
 
-function mapCategoryRow(row: CategoryRow): CategoryRecord {
+function normalizeCurrency(value: unknown): CurrencyCode {
+  return value === 'MMK' || value === 'JPY' ? value : 'USD';
+}
+
+function normalizeWarrantyUnit(value: unknown): WarrantyUnit {
+  return value === 'days' || value === 'months' || value === 'years'
+    ? value
+    : 'none';
+}
+
+function normalizeNumber(value: unknown, fallback = 0): number {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : fallback;
+}
+
+function normalizeString(value: unknown): string {
+  return typeof value === 'string' ? value : '';
+}
+
+function normalizeReceipt(value: unknown): ReceiptMeta | null {
+  if (!value || typeof value !== 'object') return null;
+  const receipt = value as Record<string, unknown>;
+  if (
+    typeof receipt.path !== 'string' ||
+    typeof receipt.name !== 'string' ||
+    typeof receipt.mimeType !== 'string' ||
+    typeof receipt.addedAt !== 'string'
+  ) {
+    return null;
+  }
+  return {
+    path: receipt.path,
+    name: receipt.name,
+    mimeType: receipt.mimeType,
+    size: Math.max(0, normalizeNumber(receipt.size)),
+    addedAt: receipt.addedAt,
+  };
+}
+
+function mapLegacyCategoryRow(row: CategoryRow): CategoryRecord {
   return {
     id: row.id,
     name: row.name,
@@ -94,16 +169,19 @@ function mapCategoryRow(row: CategoryRow): CategoryRecord {
   };
 }
 
-function mapItemRow(row: ItemRow): StashItem {
-  const currency: CurrencyCode =
-    row.currency === 'MMK' || row.currency === 'JPY' ? row.currency : 'USD';
-  const warrantyUnit: WarrantyUnit =
-    row.warranty_unit === 'days' ||
-    row.warranty_unit === 'months' ||
-    row.warranty_unit === 'years'
-      ? row.warranty_unit
-      : 'none';
+function mapDecryptedCategoryRow(
+  row: CategoryRow,
+  payload: EncryptedCategoryPayload
+): CategoryRecord {
+  return {
+    id: row.id,
+    name: normalizeString(payload.name),
+    isDefault: Boolean(row.is_default),
+    createdAt: row.created_at,
+  };
+}
 
+function mapLegacyItemRow(row: ItemRow): StashItem {
   const receipt: ReceiptMeta | null =
     row.receipt_path && row.receipt_name
       ? {
@@ -122,14 +200,58 @@ function mapItemRow(row: ItemRow): StashItem {
     store: row.store ?? '',
     purchaseDate: row.purchase_date,
     price: Number(row.price ?? 0),
-    currency,
+    currency: normalizeCurrency(row.currency),
     warrantyValue: Number(row.warranty_value ?? 0),
-    warrantyUnit,
+    warrantyUnit: normalizeWarrantyUnit(row.warranty_unit),
     serialNumber: row.serial_number ?? '',
     notes: row.notes ?? '',
     receipt,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
+  };
+}
+
+function mapDecryptedItemRow(row: ItemRow, payload: EncryptedItemPayload): StashItem {
+  const warrantyValue = Math.max(0, Math.round(normalizeNumber(payload.warrantyValue)));
+  const warrantyUnit = warrantyValue === 0 ? 'none' : normalizeWarrantyUnit(payload.warrantyUnit);
+
+  return {
+    id: row.id,
+    name: normalizeString(payload.name),
+    category: normalizeString(payload.category),
+    store: normalizeString(payload.store),
+    purchaseDate:
+      typeof payload.purchaseDate === 'string' && payload.purchaseDate
+        ? payload.purchaseDate
+        : '1970-01-01',
+    price: Math.max(0, normalizeNumber(payload.price)),
+    currency: normalizeCurrency(payload.currency),
+    warrantyValue,
+    warrantyUnit,
+    serialNumber: normalizeString(payload.serialNumber),
+    notes: normalizeString(payload.notes),
+    receipt: normalizeReceipt(payload.receipt),
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+function buildEncryptedItemPayload(
+  item: StashItem,
+  receipt: ReceiptMeta | null
+): EncryptedItemPayload {
+  return {
+    name: item.name,
+    category: item.category,
+    store: item.store,
+    purchaseDate: item.purchaseDate,
+    price: item.price,
+    currency: item.currency,
+    warrantyValue: item.warrantyValue,
+    warrantyUnit: item.warrantyUnit,
+    serialNumber: item.serialNumber,
+    notes: item.notes,
+    receipt,
   };
 }
 
@@ -179,9 +301,75 @@ export function saveLocalPreferences(partial: Partial<AppPreferences>): void {
   }
 }
 
+export async function loadVault(userId: string): Promise<VaultRecord | null> {
+  const client = requireClient();
+  const { data, error } = await client
+    .from('vaults')
+    .select('*')
+    .eq('user_id', userId)
+    .maybeSingle();
+
+  if (error) throw new Error(error.message);
+  if (!data) return null;
+
+  const row = data as VaultRow;
+  return {
+    kdfAlgorithm: 'PBKDF2-SHA256',
+    kdfIterations: Number(row.kdf_iterations),
+    passphraseSalt: row.passphrase_salt,
+    passphraseIv: row.passphrase_iv,
+    passphraseWrappedDek: row.passphrase_wrapped_dek,
+    recoveryIterations: Number(row.recovery_iterations),
+    recoverySalt: row.recovery_salt,
+    recoveryIv: row.recovery_iv,
+    recoveryWrappedDek: row.recovery_wrapped_dek,
+  };
+}
+
+export async function createVaultRecord(
+  userId: string,
+  record: VaultRecord
+): Promise<void> {
+  const client = requireClient();
+  const { error } = await client.from('vaults').insert({
+    user_id: userId,
+    kdf_algorithm: record.kdfAlgorithm,
+    kdf_iterations: record.kdfIterations,
+    passphrase_salt: record.passphraseSalt,
+    passphrase_iv: record.passphraseIv,
+    passphrase_wrapped_dek: record.passphraseWrappedDek,
+    recovery_iterations: record.recoveryIterations,
+    recovery_salt: record.recoverySalt,
+    recovery_iv: record.recoveryIv,
+    recovery_wrapped_dek: record.recoveryWrappedDek,
+  });
+
+  if (error) throw new Error(error.message);
+}
+
+export async function updateVaultRecord(
+  userId: string,
+  record: VaultRecord
+): Promise<void> {
+  const client = requireClient();
+  const { error } = await client
+    .from('vaults')
+    .update({
+      kdf_algorithm: record.kdfAlgorithm,
+      kdf_iterations: record.kdfIterations,
+      passphrase_salt: record.passphraseSalt,
+      passphrase_iv: record.passphraseIv,
+      passphrase_wrapped_dek: record.passphraseWrappedDek,
+    })
+    .eq('user_id', userId);
+
+  if (error) throw new Error(error.message);
+}
+
 export async function loadUserData(
-  userId: string
-): Promise<{ items: StashItem[]; categories: CategoryRecord[] }> {
+  userId: string,
+  dek: Uint8Array
+): Promise<LoadedUserData> {
   const client = requireClient();
 
   const [itemsResult, categoriesResult] = await Promise.all([
@@ -194,27 +382,111 @@ export async function loadUserData(
       .from('categories')
       .select('*')
       .eq('user_id', userId)
-      .order('name', { ascending: true }),
+      .order('created_at', { ascending: true }),
   ]);
 
   if (itemsResult.error) throw new Error(itemsResult.error.message);
   if (categoriesResult.error) throw new Error(categoriesResult.error.message);
 
+  const items: StashItem[] = [];
+  const legacyItemIds: string[] = [];
+  const categories: CategoryRecord[] = [];
+  const legacyCategoryIds: string[] = [];
+  let skippedCount = 0;
+
+  for (const row of (itemsResult.data ?? []) as ItemRow[]) {
+    if (row.encrypted_data) {
+      try {
+        const payload = await decryptJson<EncryptedItemPayload>(row.encrypted_data, dek);
+        items.push(mapDecryptedItemRow(row, payload));
+      } catch {
+        skippedCount += 1;
+      }
+    } else {
+      items.push(mapLegacyItemRow(row));
+      legacyItemIds.push(row.id);
+    }
+  }
+
+  for (const row of (categoriesResult.data ?? []) as CategoryRow[]) {
+    if (row.encrypted_data) {
+      try {
+        const payload = await decryptJson<EncryptedCategoryPayload>(row.encrypted_data, dek);
+        categories.push(mapDecryptedCategoryRow(row, payload));
+      } catch {
+        skippedCount += 1;
+      }
+    } else {
+      categories.push(mapLegacyCategoryRow(row));
+      legacyCategoryIds.push(row.id);
+    }
+  }
+
+  return { items, categories, legacyItemIds, legacyCategoryIds, skippedCount };
+}
+
+async function writeEncryptedItem(
+  userId: string,
+  item: StashItem,
+  dek: Uint8Array,
+  receipt: ReceiptMeta | null
+): Promise<StashItem> {
+  const client = requireClient();
+  const payload = buildEncryptedItemPayload(item, receipt);
+  const encryptedData = await encryptJson(payload, dek);
+
+  const rowPayload = {
+    id: item.id,
+    user_id: userId,
+    name: 'Encrypted Item',
+    category: '',
+    store: '',
+    purchase_date: '1970-01-01',
+    price: 0,
+    currency: 'USD',
+    warranty_value: 0,
+    warranty_unit: 'none',
+    serial_number: '',
+    notes: '',
+    encrypted_data: encryptedData,
+    receipt_path: null,
+    receipt_name: null,
+    receipt_mime_type: null,
+    receipt_size: null,
+    receipt_added_at: null,
+    created_at: item.createdAt,
+    updated_at: item.updatedAt,
+  };
+
+  const { data, error } = await client
+    .from('items')
+    .upsert(rowPayload, { onConflict: 'id' })
+    .select('*')
+    .single();
+
+  if (error) throw new Error(error.message);
+  const savedRow = data as ItemRow;
   return {
-    items: ((itemsResult.data ?? []) as ItemRow[]).map(mapItemRow),
-    categories: ((categoriesResult.data ?? []) as CategoryRow[]).map(mapCategoryRow),
+    ...item,
+    receipt,
+    createdAt: savedRow.created_at,
+    updatedAt: savedRow.updated_at,
   };
 }
 
 export async function saveItem(
   userId: string,
   item: StashItem,
+  dek: Uint8Array,
   receiptFile?: File | null,
-  removeReceiptPath?: string | null
-): Promise<StashItem> {
+  removeReceiptPath?: string | null,
+  encryptExistingReceipt = false
+): Promise<SaveItemResult> {
   const client = requireClient();
   let nextReceipt: ReceiptMeta | null = item.receipt;
   let uploadedPath: string | null = null;
+  let legacyReceiptPending = false;
+  const previousReceiptPath = item.receipt?.path ?? null;
 
   if (receiptFile) {
     if (receiptFile.size > MAX_RECEIPT_SIZE_BYTES) {
@@ -222,15 +494,18 @@ export async function saveItem(
     }
 
     const mimeType = getMimeType(receiptFile);
-    const ext = getSafeExtension(receiptFile);
-    const storagePath = `${userId}/${generateId()}${ext}`;
+    const storagePath = `${userId}/${generateId()}.enc`;
+    const originalBytes = new Uint8Array(await receiptFile.arrayBuffer());
+    const encryptedBytes = await encryptReceiptBytes(originalBytes, dek);
+    originalBytes.fill(0);
 
     const { error: uploadError } = await client.storage
       .from(RECEIPTS_BUCKET)
-      .upload(storagePath, receiptFile, {
-        contentType: mimeType,
+      .upload(storagePath, toArrayBuffer(encryptedBytes), {
+        contentType: 'application/octet-stream',
         upsert: false,
       });
+    encryptedBytes.fill(0);
 
     if (uploadError) {
       throw new Error(uploadError.message);
@@ -244,54 +519,63 @@ export async function saveItem(
       size: receiptFile.size,
       addedAt: new Date().toISOString(),
     };
+  } else if (
+    encryptExistingReceipt &&
+    item.receipt &&
+    item.receipt.path.startsWith(`${userId}/`)
+  ) {
+    const { data: existingBlob, error: downloadError } = await client.storage
+      .from(RECEIPTS_BUCKET)
+      .download(item.receipt.path);
+    if (downloadError || !existingBlob) {
+      legacyReceiptPending = true;
+    } else {
+      const existingBytes = new Uint8Array(await existingBlob.arrayBuffer());
+      if (!isEncryptedReceiptBytes(existingBytes)) {
+        const storagePath = `${userId}/${generateId()}.enc`;
+        const encryptedBytes = await encryptReceiptBytes(existingBytes, dek);
+        existingBytes.fill(0);
+        const { error: uploadError } = await client.storage
+          .from(RECEIPTS_BUCKET)
+          .upload(storagePath, toArrayBuffer(encryptedBytes), {
+            contentType: 'application/octet-stream',
+            upsert: false,
+          });
+        encryptedBytes.fill(0);
+        if (uploadError) {
+          throw new Error(uploadError.message);
+        }
+        uploadedPath = storagePath;
+        nextReceipt = { ...item.receipt, path: storagePath };
+      }
+    }
   }
 
-  const rowPayload = {
-    id: item.id,
-    user_id: userId,
-    name: item.name,
-    category: item.category,
-    store: item.store,
-    purchase_date: item.purchaseDate,
-    price: item.price,
-    currency: item.currency,
-    warranty_value: item.warrantyValue,
-    warranty_unit: item.warrantyUnit,
-    serial_number: item.serialNumber,
-    notes: item.notes,
-    receipt_path: nextReceipt?.path ?? null,
-    receipt_name: nextReceipt?.name ?? null,
-    receipt_mime_type: nextReceipt?.mimeType ?? null,
-    receipt_size: nextReceipt?.size ?? null,
-    receipt_added_at: nextReceipt?.addedAt ?? null,
-    created_at: item.createdAt,
-    updated_at: item.updatedAt,
-  };
-
-  const { data, error: saveError } = await client
-    .from('items')
-    .upsert(rowPayload, { onConflict: 'id' })
-    .select('*')
-    .single();
-
-  if (saveError) {
-    // Roll back newly uploaded file if DB save fails
+  let saved: StashItem;
+  try {
+    saved = await writeEncryptedItem(userId, item, dek, nextReceipt);
+  } catch (err) {
     if (uploadedPath) {
       await client.storage.from(RECEIPTS_BUCKET).remove([uploadedPath]);
     }
-    throw new Error(saveError.message);
+    throw err;
   }
 
-  // Delete replaced or removed receipt only after DB save succeeds
+  const oldPathToRemove =
+    previousReceiptPath && previousReceiptPath !== nextReceipt?.path
+      ? previousReceiptPath
+      : removeReceiptPath;
+
   if (
-    removeReceiptPath &&
-    removeReceiptPath.startsWith(`${userId}/`) &&
-    removeReceiptPath !== uploadedPath
+    oldPathToRemove &&
+    oldPathToRemove.startsWith(`${userId}/`) &&
+    oldPathToRemove !== uploadedPath &&
+    oldPathToRemove !== nextReceipt?.path
   ) {
-    await client.storage.from(RECEIPTS_BUCKET).remove([removeReceiptPath]);
+    await client.storage.from(RECEIPTS_BUCKET).remove([oldPathToRemove]);
   }
 
-  return mapItemRow(data as ItemRow);
+  return { item: saved, legacyReceiptPending };
 }
 
 export async function deleteItem(
@@ -316,38 +600,48 @@ export async function deleteItem(
   }
 }
 
-export async function getReceiptSignedUrl(
+export async function getReceiptBlob(
   userId: string,
-  receiptPath: string
-): Promise<string | null> {
-  if (!receiptPath.startsWith(`${userId}/`)) {
+  receipt: ReceiptMeta,
+  dek: Uint8Array
+): Promise<Blob | null> {
+  if (!receipt.path.startsWith(`${userId}/`)) {
     return null;
   }
   const client = requireClient();
-
   const { data, error } = await client.storage
     .from(RECEIPTS_BUCKET)
-    .createSignedUrl(receiptPath, 3600);
+    .download(receipt.path);
 
-  if (error || !data?.signedUrl || !isSafeHttpUrl(data.signedUrl)) {
+  if (error || !data) {
     return null;
   }
 
-  return data.signedUrl;
+  const encryptedBytes = new Uint8Array(await data.arrayBuffer());
+  const plainBytes = await decryptReceiptBytes(encryptedBytes, dek);
+  return new Blob([toArrayBuffer(plainBytes)], {
+    type: receipt.mimeType || 'application/octet-stream',
+  });
 }
 
 export async function createCategory(
   userId: string,
-  record: CategoryRecord
+  record: CategoryRecord,
+  dek: Uint8Array
 ): Promise<CategoryRecord> {
   const client = requireClient();
+  const encryptedData = await encryptJson<EncryptedCategoryPayload>(
+    { name: record.name },
+    dek
+  );
 
   const { data, error } = await client
     .from('categories')
     .insert({
       id: record.id,
       user_id: userId,
-      name: record.name,
+      name: `enc:${record.id}`,
+      encrypted_data: encryptedData,
       is_default: false,
       created_at: record.createdAt,
     })
@@ -355,31 +649,135 @@ export async function createCategory(
     .single();
 
   if (error) throw new Error(error.message);
-  return mapCategoryRow(data as CategoryRow);
+  const row = data as CategoryRow;
+  return mapDecryptedCategoryRow(row, { name: record.name });
 }
 
-export async function renameCategory(
-  categoryId: string,
-  newName: string
+export async function updateCategory(
+  userId: string,
+  record: CategoryRecord,
+  dek: Uint8Array
 ): Promise<CategoryRecord> {
   const client = requireClient();
+  const encryptedData = await encryptJson<EncryptedCategoryPayload>(
+    { name: record.name },
+    dek
+  );
 
-  const { data, error } = await client.rpc('rename_category', {
-    p_category_id: categoryId,
-    p_new_name: newName,
-  });
+  const { data, error } = await client
+    .from('categories')
+    .update({
+      name: `enc:${record.id}`,
+      encrypted_data: encryptedData,
+    })
+    .eq('id', record.id)
+    .eq('user_id', userId)
+    .select('*')
+    .single();
 
   if (error) throw new Error(error.message);
-
-  return mapCategoryRow(data as CategoryRow);
+  const row = data as CategoryRow;
+  return mapDecryptedCategoryRow(row, { name: record.name });
 }
 
-export async function deleteCategory(categoryId: string): Promise<void> {
+export async function deleteCategory(
+  userId: string,
+  categoryId: string
+): Promise<void> {
   const client = requireClient();
-
-  const { error } = await client.rpc('delete_category', {
-    p_category_id: categoryId,
-  });
+  const { error } = await client
+    .from('categories')
+    .delete()
+    .eq('id', categoryId)
+    .eq('user_id', userId);
 
   if (error) throw new Error(error.message);
+}
+
+export async function migrateLegacyData(
+  userId: string,
+  items: StashItem[],
+  categories: CategoryRecord[],
+  legacyItemIds: string[],
+  legacyCategoryIds: string[],
+  dek: Uint8Array
+): Promise<{ failures: number }> {
+  const client = requireClient();
+  const legacyItemSet = new Set(legacyItemIds);
+  const legacyCategorySet = new Set(legacyCategoryIds);
+  let failures = 0;
+
+  for (const category of categories) {
+    if (!legacyCategorySet.has(category.id)) continue;
+    try {
+      const encryptedData = await encryptJson<EncryptedCategoryPayload>(
+        { name: category.name },
+        dek
+      );
+      const { error } = await client
+        .from('categories')
+        .update({
+          name: `enc:${category.id}`,
+          encrypted_data: encryptedData,
+        })
+        .eq('id', category.id)
+        .eq('user_id', userId);
+      if (error) throw error;
+    } catch {
+      failures += 1;
+    }
+  }
+
+  for (const item of items) {
+    if (!legacyItemSet.has(item.id)) continue;
+    let uploadedPath: string | null = null;
+    try {
+      let nextReceipt: ReceiptMeta | null = item.receipt;
+      if (item.receipt) {
+        if (!item.receipt.path.startsWith(`${userId}/`)) {
+          throw new Error('Invalid receipt path.');
+        }
+        const { data: fileBlob, error: downloadError } = await client.storage
+          .from(RECEIPTS_BUCKET)
+          .download(item.receipt.path);
+        if (downloadError || !fileBlob) {
+          throw downloadError ?? new Error('Receipt not found.');
+        }
+        const bytes = new Uint8Array(await fileBlob.arrayBuffer());
+        if (!isEncryptedReceiptBytes(bytes)) {
+          const encryptedBytes = await encryptReceiptBytes(bytes, dek);
+          bytes.fill(0);
+          const newPath = `${userId}/${generateId()}.enc`;
+          const { error: uploadError } = await client.storage
+            .from(RECEIPTS_BUCKET)
+            .upload(newPath, toArrayBuffer(encryptedBytes), {
+              contentType: 'application/octet-stream',
+              upsert: false,
+            });
+          encryptedBytes.fill(0);
+          if (uploadError) throw uploadError;
+          uploadedPath = newPath;
+          nextReceipt = { ...item.receipt, path: newPath };
+        }
+      }
+
+      await writeEncryptedItem(
+        userId,
+        { ...item, updatedAt: new Date().toISOString() },
+        dek,
+        nextReceipt
+      );
+
+      if (item.receipt && item.receipt.path !== nextReceipt?.path) {
+        await client.storage.from(RECEIPTS_BUCKET).remove([item.receipt.path]);
+      }
+    } catch {
+      if (uploadedPath) {
+        await client.storage.from(RECEIPTS_BUCKET).remove([uploadedPath]);
+      }
+      failures += 1;
+    }
+  }
+
+  return { failures };
 }

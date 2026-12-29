@@ -5,6 +5,7 @@ import { Spinner } from './Spinner';
 interface ConfirmDialogProps {
   open: boolean;
   title: string;
+  description?: string;
   confirmLabel: string;
   cancelLabel?: string;
   destructive?: boolean;
@@ -15,6 +16,7 @@ interface ConfirmDialogProps {
 export function ConfirmDialog({
   open,
   title,
+  description,
   confirmLabel,
   cancelLabel = 'Cancel',
   destructive = false,
@@ -57,7 +59,7 @@ export function ConfirmDialog({
       <div
         className={`w-full rounded-xl border border-border-hairline bg-surface p-5 shadow-sm ${
           closing ? 'animate-stash-sheet-out' : 'animate-stash-sheet'
-        } max-w-[280px]`}
+        } ${description ? 'max-w-[320px]' : 'max-w-[280px]'}`}
       >
         <h3
           id="confirm-dialog-title"
@@ -65,6 +67,9 @@ export function ConfirmDialog({
         >
           {title}
         </h3>
+        {description && (
+          <p className="mt-2 text-center text-sm text-ink-muted">{description}</p>
+        )}
 
         <div className="mt-4 grid grid-cols-2 gap-2">
           <button

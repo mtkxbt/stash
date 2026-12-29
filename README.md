@@ -6,6 +6,7 @@ A minimal personal ledger for logging purchases, prices, warranties, serial numb
 
 - React + TypeScript + Vite + Tailwind CSS
 - Supabase Auth, Postgres with Row Level Security, and a private `receipts` Storage bucket
+- Client-side zero-knowledge E2EE using the native Web Crypto API (AES-256-GCM + PBKDF2-SHA-256)
 - Locally bundled Google Sans Flex typography
 
 ## Local Setup
@@ -16,7 +17,7 @@ A minimal personal ledger for logging purchases, prices, warranties, serial numb
    ```bash
    npm install
    ```
-2. Create a Supabase project and run [`supabase/schema.sql`](supabase/schema.sql) in the Supabase SQL Editor.
+2. Create a Supabase project and run [`supabase/schema.sql`](supabase/schema.sql) in the Supabase SQL Editor. For an existing project, run [`supabase/migrations/002_e2ee_vault.sql`](supabase/migrations/002_e2ee_vault.sql) instead.
 3. In Supabase Authentication settings:
    - Disable email confirmation so sign-up returns an active session immediately.
    - Add your local and production URLs (plus Cloudflare Pages preview URLs) to the allowed redirect URLs for password reset emails.
@@ -30,6 +31,16 @@ A minimal personal ledger for logging purchases, prices, warranties, serial numb
    ```bash
    npm run dev
    ```
+
+## Zero-Knowledge Vault
+
+- On sign up or first vault setup, Stash derives a wrapping key from your Supabase login password to protect a random vault key, then shows a one-time Recovery Key. Store the Recovery Key offline; it is the only way to recover vault access if your password changes or is forgotten.
+- Signing in automatically unlocks your vault in the background using the login password. While a tab stays open, the unwrapped vault key is kept in `sessionStorage` so refreshes stay unlocked seamlessly; it is never stored in `localStorage` or cookies.
+- If a password reset or change prevents the new login password from unwrapping the vault, Stash prompts for your Recovery Key or previous password, then automatically re-wraps the vault key with your current login password in Supabase.
+- Signing out immediately clears the vault key from memory and `sessionStorage`.
+- Sensitive item and category fields, receipt metadata, and uploaded receipt files are encrypted locally before being sent to Supabase. Search, filtering, and sorting run client-side on decrypted data in memory.
+- Supabase stores only wrapped encryption keys, salts, IVs, ciphertext, and non-sensitive vault metadata. Your login password is never stored in vault metadata, and your Recovery Key and unwrapped encryption key are never sent to or stored on the server.
+- Existing plaintext records can be encrypted with the optional migration prompt/banner after creating a vault.
 
 ## Deploy to Cloudflare Pages
 

@@ -16,7 +16,7 @@ import {
   formatReadableDate,
 } from '../domain/warranty';
 import { useAnimatedPresence } from '../hooks/useAnimatedPresence';
-import type { StashItem } from '../types/stash';
+import type { ReceiptMeta, StashItem } from '../types/stash';
 import { WarrantyProgressBar } from './WarrantyProgressBar';
 
 interface ItemDetailDrawerProps {
@@ -24,7 +24,7 @@ interface ItemDetailDrawerProps {
   onClose: () => void;
   onEdit: (item: StashItem) => void;
   onRequestDelete: (item: StashItem) => void;
-  getReceiptUrl: (receiptPath: string) => Promise<string | null>;
+  getReceiptBlob: (receipt: ReceiptMeta) => Promise<Blob | null>;
   onCopySuccess: (message: string) => void;
   onCopyError: (message: string) => void;
 }
@@ -34,7 +34,7 @@ export function ItemDetailDrawer({
   onClose,
   onEdit,
   onRequestDelete,
-  getReceiptUrl,
+  getReceiptBlob,
   onCopySuccess,
   onCopyError,
 }: ItemDetailDrawerProps) {
@@ -63,27 +63,30 @@ export function ItemDetailDrawer({
 
   useEffect(() => {
     let cancelled = false;
+    let objectUrl: string | null = null;
 
     const load = async () => {
+      setReceiptUrl(null);
       if (!item?.receipt?.path) {
-        setReceiptUrl(null);
         setReceiptMime('');
         setReceiptMissing(false);
+        setReceiptLoading(false);
         return;
       }
 
       setReceiptLoading(true);
       setReceiptMissing(false);
       try {
-        const signedUrl = await getReceiptUrl(item.receipt.path);
+        const blob = await getReceiptBlob(item.receipt);
         if (cancelled) return;
-        if (!signedUrl) {
+        if (!blob) {
           setReceiptUrl(null);
           setReceiptMissing(true);
           return;
         }
-        setReceiptUrl(signedUrl);
-        setReceiptMime(item.receipt.mimeType);
+        objectUrl = URL.createObjectURL(blob);
+        setReceiptUrl(objectUrl);
+        setReceiptMime(item.receipt.mimeType || blob.type);
       } catch {
         if (!cancelled) {
           setReceiptUrl(null);
@@ -98,8 +101,9 @@ export function ItemDetailDrawer({
 
     return () => {
       cancelled = true;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [item?.receipt?.path, item?.receipt?.mimeType, getReceiptUrl]);
+  }, [item?.receipt?.path, item?.receipt?.mimeType, getReceiptBlob]);
 
   if (!mounted || !activeItem) return null;
 

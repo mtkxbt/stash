@@ -9,6 +9,8 @@ export type AuthViewMode = 'login' | 'signup' | 'forgot' | 'reset';
 interface AuthScreenProps {
   mode: AuthViewMode;
   onChangeMode: (mode: AuthViewMode) => void;
+  onPasswordProvided: (password: string) => void;
+  onPasswordCleared: () => void;
   onPasswordResetComplete: () => void;
   theme: ThemeMode;
   onToggleTheme: () => void;
@@ -17,6 +19,8 @@ interface AuthScreenProps {
 export function AuthScreen({
   mode,
   onChangeMode,
+  onPasswordProvided,
+  onPasswordCleared,
   onPasswordResetComplete,
   theme,
   onToggleTheme,
@@ -49,14 +53,19 @@ export function AuthScreen({
     setError(null);
     setNotice(null);
     setSubmitting(true);
+    let passwordProvided = false;
 
     try {
       if (currentMode === 'login') {
+        onPasswordProvided(password);
+        passwordProvided = true;
         const { error: signInError } = await supabase.auth.signInWithPassword({
           email: email.trim(),
           password,
         });
         if (signInError) {
+          onPasswordCleared();
+          passwordProvided = false;
           setError(signInError.message);
         }
       } else if (currentMode === 'signup') {
@@ -64,12 +73,21 @@ export function AuthScreen({
           setError('Password must be at least 6 characters.');
           return;
         }
-        const { error: signUpError } = await supabase.auth.signUp({
-          email: email.trim(),
-          password,
-        });
+        onPasswordProvided(password);
+        passwordProvided = true;
+        const { data: signUpData, error: signUpError } =
+          await supabase.auth.signUp({
+            email: email.trim(),
+            password,
+          });
         if (signUpError) {
+          onPasswordCleared();
+          passwordProvided = false;
           setError(signUpError.message);
+        } else if (!signUpData.session) {
+          onPasswordCleared();
+          passwordProvided = false;
+          setNotice('Check your email to confirm your account.');
         }
       } else if (currentMode === 'forgot') {
         const { error: resetError } = await supabase.auth.resetPasswordForEmail(
@@ -92,10 +110,14 @@ export function AuthScreen({
           setError('Passwords do not match.');
           return;
         }
+        onPasswordProvided(password);
+        passwordProvided = true;
         const { error: updateError } = await supabase.auth.updateUser({
           password,
         });
         if (updateError) {
+          onPasswordCleared();
+          passwordProvided = false;
           setError(updateError.message);
         } else {
           setNotice('Password updated.');
@@ -103,6 +125,7 @@ export function AuthScreen({
         }
       }
     } catch (err) {
+      if (passwordProvided) onPasswordCleared();
       setError(err instanceof Error ? err.message : 'Something went wrong.');
     } finally {
       setSubmitting(false);
