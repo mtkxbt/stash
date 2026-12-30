@@ -35,9 +35,9 @@ A minimal personal ledger for logging purchases, prices, warranties, serial numb
 ## Zero-Knowledge Vault
 
 - On sign up or first vault setup, Stash derives a wrapping key from your Supabase login password to protect a random vault key, then shows a one-time Recovery Key. Store the Recovery Key offline; it is the only way to recover vault access if your password changes or is forgotten.
-- Signing in automatically unlocks your vault in the background using the login password. While a tab stays open, the unwrapped vault key is kept in `sessionStorage` so refreshes stay unlocked seamlessly; it is never stored in `localStorage` or cookies.
-- If a password reset or change prevents the new login password from unwrapping the vault, Stash prompts for your Recovery Key or previous password, then automatically re-wraps the vault key with your current login password in Supabase.
-- Signing out immediately clears the vault key from memory and `sessionStorage`.
+- Signing in automatically unlocks your vault in the background using the login password. The unwrapped vault key is cached in `localStorage` so refreshes and closed/reopened tabs stay unlocked as long as you remain signed into Supabase; it is never stored in cookies.
+- If a password reset or change prevents the new login password from unwrapping the vault, Stash immediately shows the Recovery Key prompt. A valid Recovery Key (or the previous password) unwraps the vault key, which is automatically re-wrapped with your current login password in Supabase and cached locally before entering the app.
+- Signing out immediately clears the vault key from memory and `localStorage`.
 - Sensitive item and category fields, receipt metadata, and uploaded receipt files are encrypted locally before being sent to Supabase. Search, filtering, and sorting run client-side on decrypted data in memory.
 - Supabase stores only wrapped encryption keys, salts, IVs, ciphertext, and non-sensitive vault metadata. Your login password is never stored in vault metadata, and your Recovery Key and unwrapped encryption key are never sent to or stored on the server.
 - Existing plaintext records can be encrypted with the optional migration prompt/banner after creating a vault.

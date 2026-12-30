@@ -89,7 +89,7 @@ export function isEncryptedReceiptBytes(bytes: Uint8Array): boolean {
 
 function assertValidPassword(password: string): void {
   if (password.length === 0) {
-    throw new Error('Password is required.');
+    throw new Error('Enter your password.');
   }
 }
 
@@ -109,7 +109,7 @@ export function decodeDek(value: string): Uint8Array {
   const bytes = base64ToBytes(value);
   if (bytes.length !== DEK_BYTES) {
     clearBytes(bytes);
-    throw new Error('Invalid vault key.');
+    throw new Error('Could not unlock your vault.');
   }
   return bytes;
 }
@@ -207,7 +207,7 @@ async function unwrapDekWithSecret(
   const dek = new Uint8Array(decrypted);
   if (dek.length !== DEK_BYTES) {
     clearBytes(dek);
-    throw new Error('Invalid vault key.');
+    throw new Error('Could not unlock your vault.');
   }
   return dek;
 }
@@ -262,7 +262,7 @@ export async function unlockVaultWithPassword(
       password
     );
   } catch {
-    throw new Error('Incorrect password.');
+    throw new Error('Incorrect account password.');
   }
 }
 
@@ -272,7 +272,7 @@ export async function unlockVaultWithRecoveryKey(
 ): Promise<Uint8Array> {
   const normalized = normalizeRecoveryKey(recoveryKeyInput);
   if (normalized.length !== RECOVERY_RAW_LENGTH) {
-    throw new Error('Invalid recovery key.');
+    throw new Error('Incorrect Recovery Key or previous password.');
   }
   try {
     return await unwrapDekWithSecret(
@@ -285,7 +285,7 @@ export async function unlockVaultWithRecoveryKey(
       normalized
     );
   } catch {
-    throw new Error('Invalid recovery key.');
+    throw new Error('Incorrect Recovery Key or previous password.');
   }
 }
 
@@ -326,7 +326,7 @@ export async function unlockVaultWithRecoveryOrPassword(
     }
   }
 
-  throw new Error('Could not recover vault.');
+  throw new Error('Incorrect Recovery Key or previous password.');
 }
 
 export async function rewrapDekForPassword(
@@ -373,10 +373,10 @@ export async function decryptJson<T>(payload: string, dek: Uint8Array): Promise<
   try {
     envelope = JSON.parse(payload) as EncryptedJsonEnvelope;
   } catch {
-    throw new Error('Encrypted data is malformed.');
+    throw new Error('Could not read this saved data.');
   }
   if (envelope?.v !== 1 || typeof envelope.iv !== 'string' || typeof envelope.ct !== 'string') {
-    throw new Error('Encrypted data is malformed.');
+    throw new Error('Could not read this saved data.');
   }
 
   try {
@@ -390,7 +390,7 @@ export async function decryptJson<T>(payload: string, dek: Uint8Array): Promise<
     );
     return JSON.parse(textDecoder.decode(decrypted)) as T;
   } catch {
-    throw new Error('Could not decrypt vault data.');
+    throw new Error('Could not read this saved data.');
   }
 }
 
@@ -416,7 +416,7 @@ export async function decryptReceiptBytes(
     return bytes;
   }
   if (bytes.length < RECEIPT_HEADER_BYTES) {
-    throw new Error('Encrypted receipt is malformed.');
+    throw new Error('Could not read this receipt.');
   }
   const iv = bytes.slice(RECEIPT_MAGIC.length, RECEIPT_HEADER_BYTES);
   const ciphertext = bytes.slice(RECEIPT_HEADER_BYTES);
@@ -429,6 +429,6 @@ export async function decryptReceiptBytes(
     );
     return new Uint8Array(decrypted);
   } catch {
-    throw new Error('Could not decrypt receipt.');
+    throw new Error('Could not read this receipt.');
   }
 }

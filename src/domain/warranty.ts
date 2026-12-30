@@ -143,7 +143,7 @@ export function calculateWarrantyInfo(
       statusLabel: getStatusLabel('none'),
       daysRemaining: null,
       totalDays: null,
-      remainingLabel: 'Invalid purchase date',
+      remainingLabel: 'Could not read purchase date',
       elapsedPercent: 0,
       remainingPercent: 0,
       durationLabel,

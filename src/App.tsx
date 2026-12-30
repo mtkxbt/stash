@@ -36,6 +36,7 @@ import {
   filterAndSortItems,
   INITIAL_FILTERS,
 } from './domain/filter';
+import { getAuthErrorMessage, getUserErrorMessage } from './lib/errors';
 import { isSupabaseConfigured, supabase } from './lib/supabase';
 import {
   createCategory,
@@ -71,22 +72,22 @@ type VaultPhase =
   | 'unlocked'
   | 'error';
 
-const VAULT_DEK_SESSION_KEY = 'stash-vault-dek';
+const VAULT_DEK_STORAGE_KEY = 'stash-vault-dek';
 
 interface StoredVaultDek {
   userId: string;
   key: string;
 }
 
-function persistVaultDekInSession(userId: string, dek: Uint8Array): void {
+function persistVaultDek(userId: string, dek: Uint8Array): void {
   if (typeof window === 'undefined') return;
   try {
     const payload: StoredVaultDek = {
       userId,
       key: encodeDek(dek),
     };
-    window.sessionStorage.setItem(
-      VAULT_DEK_SESSION_KEY,
+    window.localStorage.setItem(
+      VAULT_DEK_STORAGE_KEY,
       JSON.stringify(payload)
     );
   } catch {
@@ -97,7 +98,7 @@ function persistVaultDekInSession(userId: string, dek: Uint8Array): void {
 function clearStoredVaultDek(): void {
   if (typeof window === 'undefined') return;
   try {
-    window.sessionStorage.removeItem(VAULT_DEK_SESSION_KEY);
+    window.localStorage.removeItem(VAULT_DEK_STORAGE_KEY);
   } catch {
     // ignore storage errors
   }
@@ -106,7 +107,7 @@ function clearStoredVaultDek(): void {
 function readStoredVaultDek(userId: string): Uint8Array | null {
   if (typeof window === 'undefined') return null;
   try {
-    const raw = window.sessionStorage.getItem(VAULT_DEK_SESSION_KEY);
+    const raw = window.localStorage.getItem(VAULT_DEK_STORAGE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<StoredVaultDek>;
     if (parsed.userId !== userId || typeof parsed.key !== 'string') {
@@ -203,6 +204,32 @@ export default function App() {
     clearStoredVaultDek();
   }, [clearVaultKey]);
 
+  const resetLocalAuthState = useCallback(() => {
+    pendingPasswordRef.current = null;
+    clearVaultSession();
+    setUser(null);
+    setAuthMode('login');
+    setAuthLoading(false);
+    setVaultRecord(null);
+    setVaultRecoveryKey(null);
+    setVaultError(null);
+    setVaultPhase('idle');
+    setLegacyItemIds([]);
+    setLegacyCategoryIds([]);
+    setMigrationPromptOpen(false);
+    setItems([]);
+    setCategories([]);
+    setFilters(INITIAL_FILTERS);
+    setSelectedItemId(null);
+    setFormOpen(false);
+    setEditingItem(null);
+    setPendingDeleteItem(null);
+    setCategoriesModalOpen(false);
+    setMobileNavOpen(false);
+    setStorageError(null);
+    setDataLoading(false);
+  }, [clearVaultSession]);
+
   const handleAuthPasswordProvided = useCallback((password: string) => {
     pendingPasswordRef.current = password;
   }, []);
@@ -262,27 +289,7 @@ export default function App() {
       syncUser(session?.user ?? null);
       setAuthLoading(false);
       if (event === 'SIGNED_OUT') {
-        pendingPasswordRef.current = null;
-        clearVaultSession();
-        setVaultRecord(null);
-        setVaultRecoveryKey(null);
-        setVaultError(null);
-        setVaultPhase('idle');
-        setLegacyItemIds([]);
-        setLegacyCategoryIds([]);
-        setMigrationPromptOpen(false);
-        setItems([]);
-        setCategories([]);
-        setFilters(INITIAL_FILTERS);
-        setSelectedItemId(null);
-        setFormOpen(false);
-        setEditingItem(null);
-        setPendingDeleteItem(null);
-        setCategoriesModalOpen(false);
-        setMobileNavOpen(false);
-        setStorageError(null);
-        setDataLoading(false);
-        setAuthMode('login');
+        resetLocalAuthState();
       }
     });
 
@@ -290,7 +297,7 @@ export default function App() {
       active = false;
       listener.subscription.unsubscribe();
     };
-  }, [clearVaultSession]);
+  }, [resetLocalAuthState]);
 
   // Load the vault metadata and unlock it automatically using the login password
   useEffect(() => {
@@ -308,7 +315,6 @@ export default function App() {
 
     if (!user || authMode === 'reset') {
       clearStoredVaultDek();
-      pendingPasswordRef.current = null;
       setVaultPhase('idle');
       setDataLoading(false);
       return;
@@ -344,7 +350,7 @@ export default function App() {
             pendingPasswordRef.current = null;
             clearVaultKey();
             vaultDekRef.current = dek;
-            persistVaultDekInSession(user.id, dek);
+            persistVaultDek(user.id, dek);
             setVaultError(null);
             setVaultPhase('unlocked');
           } catch {
@@ -389,7 +395,7 @@ export default function App() {
             pendingPasswordRef.current = null;
             clearVaultKey();
             vaultDekRef.current = created.dek;
-            persistVaultDekInSession(user.id, created.dek);
+            persistVaultDek(user.id, created.dek);
             setVaultRecord(created.record);
             setVaultRecoveryKey(created.recoveryKey);
             setVaultError(null);
@@ -398,7 +404,10 @@ export default function App() {
             if (!active) return;
             pendingPasswordRef.current = null;
             setVaultError(
-              err instanceof Error ? err.message : 'Could not create your vault.'
+              getUserErrorMessage(
+                err,
+                'Could not create your vault. Please try again.'
+              )
             );
             setVaultPhase('error');
           }
@@ -415,7 +424,10 @@ export default function App() {
         if (!active) return;
         pendingPasswordRef.current = null;
         setVaultError(
-          err instanceof Error ? err.message : 'Could not load your vault.'
+          getUserErrorMessage(
+            err,
+            'Could not load your vault. Please try again.'
+          )
         );
         setVaultPhase('error');
       } finally {
@@ -460,13 +472,16 @@ export default function App() {
         );
         if (data.skippedCount > 0) {
           setStorageError(
-            `${data.skippedCount} encrypted record${data.skippedCount === 1 ? '' : 's'} could not be decrypted and ${data.skippedCount === 1 ? 'was' : 'were'} skipped.`
+            `${data.skippedCount} saved record${data.skippedCount === 1 ? '' : 's'} could not be read and ${data.skippedCount === 1 ? 'was' : 'were'} skipped.`
           );
         }
       } catch (err) {
         if (!active) return;
         setStorageError(
-          err instanceof Error ? err.message : 'Could not load your data.'
+          getUserErrorMessage(
+            err,
+            'Could not load your items. Please try again.'
+          )
         );
       } finally {
         if (active) setDataLoading(false);
@@ -577,8 +592,12 @@ export default function App() {
 
   const handleVaultPasswordSubmit = useCallback(
     async (password: string) => {
-      if (!user || !supabase) throw new Error('Vault is unavailable.');
-      if (!user.email) throw new Error('Account email is unavailable.');
+      if (!user || !supabase) {
+        throw new Error('Could not access your vault. Please try again.');
+      }
+      if (!user.email) {
+        throw new Error('Could not verify your account. Please sign in again.');
+      }
 
       const { error: verifyError } = await supabase.auth.signInWithPassword({
         email: user.email,
@@ -591,7 +610,9 @@ export default function App() {
         ) {
           throw new Error('Incorrect account password.');
         }
-        throw new Error(verifyError.message);
+        throw new Error(
+          getAuthErrorMessage(verifyError, 'Something went wrong. Please try again.')
+        );
       }
 
       if (vaultRecord) {
@@ -600,7 +621,7 @@ export default function App() {
           pendingPasswordRef.current = null;
           clearVaultKey();
           vaultDekRef.current = dek;
-          persistVaultDekInSession(user.id, dek);
+          persistVaultDek(user.id, dek);
           setVaultError(null);
           setVaultPhase('unlocked');
         } catch {
@@ -619,7 +640,7 @@ export default function App() {
         pendingPasswordRef.current = null;
         clearVaultKey();
         vaultDekRef.current = created.dek;
-        persistVaultDekInSession(user.id, created.dek);
+        persistVaultDek(user.id, created.dek);
         createdDek = null;
         setVaultRecord(created.record);
         setVaultRecoveryKey(created.recoveryKey);
@@ -627,7 +648,12 @@ export default function App() {
         setVaultPhase('recovery-key');
       } catch (err) {
         if (createdDek) clearBytes(createdDek);
-        throw err;
+        throw new Error(
+          getUserErrorMessage(
+            err,
+            'Could not create your vault. Please try again.'
+          )
+        );
       }
     },
     [user, vaultRecord, clearVaultKey]
@@ -635,10 +661,12 @@ export default function App() {
 
   const handleVaultRecovery = useCallback(
     async (secret: string) => {
-      if (!user || !vaultRecord) throw new Error('Vault is unavailable.');
+      if (!user || !vaultRecord) {
+        throw new Error('Could not access your vault. Please try again.');
+      }
       const newPassword = pendingPasswordRef.current;
       if (!newPassword) {
-        throw new Error('Sign in again to recover your vault.');
+        throw new Error('Sign in again to continue.');
       }
 
       const dek = await unlockVaultWithRecoveryOrPassword(vaultRecord, secret);
@@ -655,41 +683,39 @@ export default function App() {
         await updateVaultRecord(user.id, updatedRecord);
       } catch (err) {
         clearBytes(dek);
-        throw err instanceof Error ? err : new Error('Could not update your vault.');
+        throw new Error(
+          getUserErrorMessage(
+            err,
+            'Could not update your vault. Please try again.'
+          )
+        );
       }
 
       pendingPasswordRef.current = null;
       clearVaultKey();
       vaultDekRef.current = dek;
-      persistVaultDekInSession(user.id, dek);
+      persistVaultDek(user.id, dek);
       setVaultRecord(updatedRecord);
       setVaultError(null);
       setVaultPhase('unlocked');
-      addToast('success', 'Vault re-encrypted with your current password.');
+      addToast('success', 'Vault unlocked.');
     },
     [user, vaultRecord, clearVaultKey, addToast]
   );
 
   const handleConfirmRecoveryKey = useCallback(() => {
     if (user && vaultDekRef.current) {
-      persistVaultDekInSession(user.id, vaultDekRef.current);
+      persistVaultDek(user.id, vaultDekRef.current);
     }
     setVaultRecoveryKey(null);
     setVaultPhase('unlocked');
   }, [user]);
 
-  const handleSignOut = useCallback(async () => {
-    pendingPasswordRef.current = null;
-    clearVaultSession();
-    setVaultRecoveryKey(null);
-    setVaultPhase('loading');
+  const handleSignOut = useCallback(() => {
+    resetLocalAuthState();
     if (!supabase) return;
-    const { error } = await supabase.auth.signOut();
-    if (error) {
-      addToast('error', error.message);
-      setVaultPhase(vaultRecord ? 'locked' : 'error');
-    }
-  }, [addToast, clearVaultSession, vaultRecord]);
+    void supabase.auth.signOut().catch(() => undefined);
+  }, [resetLocalAuthState]);
 
   const handleOpenAdd = useCallback(() => {
     setEditingItem(null);
@@ -708,9 +734,9 @@ export default function App() {
       receiptFile?: File | null,
       removeReceiptPath?: string | null
     ) => {
-      if (!user) throw new Error('Not signed in.');
+      if (!user) throw new Error('Sign in again to save this item.');
       const dek = vaultDekRef.current;
-      if (!dek) throw new Error('Vault is locked.');
+      if (!dek) throw new Error('Unlock your vault to save this item.');
       const result = await saveItem(
         user.id,
         item,
@@ -749,7 +775,7 @@ export default function App() {
       }
       addToast('info', `Deleted "${pendingDeleteItem.name}".`);
     } catch {
-      addToast('error', 'Failed to delete item.');
+      addToast('error', 'Could not delete this item. Please try again.');
     } finally {
       setPendingDeleteItem(null);
     }
@@ -783,14 +809,17 @@ export default function App() {
       ) {
         addToast('error', 'Some existing records could not be encrypted.');
       } else if (data.skippedCount > 0) {
-        addToast('info', 'Existing data encrypted, but some records could not be decrypted.');
+        addToast('info', 'Existing data encrypted, but some records could not be read.');
       } else {
         addToast('success', 'Existing data encrypted.');
       }
     } catch (err) {
       addToast(
         'error',
-        err instanceof Error ? err.message : 'Could not encrypt existing data.'
+        getUserErrorMessage(
+          err,
+          'Could not encrypt existing data. Please try again.'
+        )
       );
     } finally {
       setMigrationPromptOpen(false);
@@ -822,7 +851,7 @@ export default function App() {
         addToast('success', `Category "${trimmed}" added.`);
         return saved;
       } catch {
-        addToast('error', 'Could not save category.');
+        addToast('error', 'Could not save the category. Please try again.');
         return null;
       }
     },
@@ -890,7 +919,7 @@ export default function App() {
         addToast('success', `Renamed "${previousName}" to "${trimmed}".`);
         return true;
       } catch {
-        addToast('error', 'Failed to rename category.');
+        addToast('error', 'Could not rename the category. Please try again.');
         return false;
       }
     },
@@ -939,7 +968,7 @@ export default function App() {
         }
         addToast('info', `Removed category "${category.name}".`);
       } catch {
-        addToast('error', 'Failed to remove category.');
+        addToast('error', 'Could not delete the category. Please try again.');
       }
     },
     [user, items, legacyItemIds, filters.category, addToast]
@@ -1059,7 +1088,7 @@ export default function App() {
                   onClick={() => setMigrationPromptOpen(true)}
                   className="inline-flex h-8 shrink-0 items-center justify-center rounded-full border border-border-hairline bg-surface px-3 text-sm font-semibold text-ink transition-colors hover:bg-surface-subtle focus-visible:border-focus-ring focus-visible:outline-none focus-visible:shadow-none"
                 >
-                  Encrypt Existing Data
+                  Encrypt
                 </button>
               </div>
             )}

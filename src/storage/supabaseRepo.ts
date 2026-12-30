@@ -6,6 +6,7 @@ import {
   isEncryptedReceiptBytes,
   type VaultRecord,
 } from '../crypto/vault';
+import { getUserErrorMessage } from '../lib/errors';
 import { supabase } from '../lib/supabase';
 import {
   ALLOWED_RECEIPT_MIME_TYPES,
@@ -257,7 +258,7 @@ function buildEncryptedItemPayload(
 
 function requireClient() {
   if (!supabase) {
-    throw new Error('Supabase is not configured. Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY.');
+    throw new Error('Could not connect to your account. Please try again.');
   }
   return supabase;
 }
@@ -309,7 +310,11 @@ export async function loadVault(userId: string): Promise<VaultRecord | null> {
     .eq('user_id', userId)
     .maybeSingle();
 
-  if (error) throw new Error(error.message);
+  if (error) {
+    throw new Error(
+      getUserErrorMessage(error, 'Could not load your vault. Please try again.')
+    );
+  }
   if (!data) return null;
 
   const row = data as VaultRow;
@@ -344,7 +349,14 @@ export async function createVaultRecord(
     recovery_wrapped_dek: record.recoveryWrappedDek,
   });
 
-  if (error) throw new Error(error.message);
+  if (error) {
+    throw new Error(
+      getUserErrorMessage(
+        error,
+        'Could not create your vault. Please try again.'
+      )
+    );
+  }
 }
 
 export async function updateVaultRecord(
@@ -363,7 +375,14 @@ export async function updateVaultRecord(
     })
     .eq('user_id', userId);
 
-  if (error) throw new Error(error.message);
+  if (error) {
+    throw new Error(
+      getUserErrorMessage(
+        error,
+        'Could not update your vault. Please try again.'
+      )
+    );
+  }
 }
 
 export async function loadUserData(
@@ -385,8 +404,22 @@ export async function loadUserData(
       .order('created_at', { ascending: true }),
   ]);
 
-  if (itemsResult.error) throw new Error(itemsResult.error.message);
-  if (categoriesResult.error) throw new Error(categoriesResult.error.message);
+  if (itemsResult.error) {
+    throw new Error(
+      getUserErrorMessage(
+        itemsResult.error,
+        'Could not load your items. Please try again.'
+      )
+    );
+  }
+  if (categoriesResult.error) {
+    throw new Error(
+      getUserErrorMessage(
+        categoriesResult.error,
+        'Could not load your items. Please try again.'
+      )
+    );
+  }
 
   const items: StashItem[] = [];
   const legacyItemIds: string[] = [];
@@ -464,7 +497,11 @@ async function writeEncryptedItem(
     .select('*')
     .single();
 
-  if (error) throw new Error(error.message);
+  if (error) {
+    throw new Error(
+      getUserErrorMessage(error, 'Could not save this item. Please try again.')
+    );
+  }
   const savedRow = data as ItemRow;
   return {
     ...item,
@@ -508,7 +545,12 @@ export async function saveItem(
     encryptedBytes.fill(0);
 
     if (uploadError) {
-      throw new Error(uploadError.message);
+      throw new Error(
+        getUserErrorMessage(
+          uploadError,
+          'Could not upload the receipt. Please try again.'
+        )
+      );
     }
 
     uploadedPath = storagePath;
@@ -543,7 +585,12 @@ export async function saveItem(
           });
         encryptedBytes.fill(0);
         if (uploadError) {
-          throw new Error(uploadError.message);
+          throw new Error(
+            getUserErrorMessage(
+              uploadError,
+              'Could not upload the receipt. Please try again.'
+            )
+          );
         }
         uploadedPath = storagePath;
         nextReceipt = { ...item.receipt, path: storagePath };
@@ -592,7 +639,12 @@ export async function deleteItem(
     .eq('user_id', userId);
 
   if (error) {
-    throw new Error(error.message);
+    throw new Error(
+      getUserErrorMessage(
+        error,
+        'Could not delete this item. Please try again.'
+      )
+    );
   }
 
   if (receiptPath && receiptPath.startsWith(`${userId}/`)) {
@@ -648,7 +700,14 @@ export async function createCategory(
     .select('*')
     .single();
 
-  if (error) throw new Error(error.message);
+  if (error) {
+    throw new Error(
+      getUserErrorMessage(
+        error,
+        'Could not save the category. Please try again.'
+      )
+    );
+  }
   const row = data as CategoryRow;
   return mapDecryptedCategoryRow(row, { name: record.name });
 }
@@ -675,7 +734,14 @@ export async function updateCategory(
     .select('*')
     .single();
 
-  if (error) throw new Error(error.message);
+  if (error) {
+    throw new Error(
+      getUserErrorMessage(
+        error,
+        'Could not rename the category. Please try again.'
+      )
+    );
+  }
   const row = data as CategoryRow;
   return mapDecryptedCategoryRow(row, { name: record.name });
 }
@@ -691,7 +757,14 @@ export async function deleteCategory(
     .eq('id', categoryId)
     .eq('user_id', userId);
 
-  if (error) throw new Error(error.message);
+  if (error) {
+    throw new Error(
+      getUserErrorMessage(
+        error,
+        'Could not delete the category. Please try again.'
+      )
+    );
+  }
 }
 
 export async function migrateLegacyData(
@@ -735,7 +808,7 @@ export async function migrateLegacyData(
       let nextReceipt: ReceiptMeta | null = item.receipt;
       if (item.receipt) {
         if (!item.receipt.path.startsWith(`${userId}/`)) {
-          throw new Error('Invalid receipt path.');
+          throw new Error('Receipt file could not be read.');
         }
         const { data: fileBlob, error: downloadError } = await client.storage
           .from(RECEIPTS_BUCKET)

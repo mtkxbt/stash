@@ -1,5 +1,6 @@
 import { Check, Copy } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
+import { getUserErrorMessage } from '../lib/errors';
 import { Spinner } from './Spinner';
 
 export type VaultModalMode =
@@ -75,7 +76,14 @@ export function VaultModal({
         setRecoverySecret('');
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Something went wrong.');
+      setError(
+        getUserErrorMessage(
+          err,
+          mode === 'create'
+            ? 'Could not create your vault. Please try again.'
+            : 'Could not unlock your vault. Please try again.'
+        )
+      );
     } finally {
       setSubmitting(false);
     }
@@ -104,7 +112,7 @@ export function VaultModal({
     mode === 'create'
       ? 'Create Vault'
       : mode === 'recover'
-        ? 'Recover Vault'
+        ? 'Recovery Key'
         : mode === 'recovery-key'
           ? 'Recovery Key'
           : mode === 'error'
@@ -113,9 +121,9 @@ export function VaultModal({
   const displayError = error ?? (isErrorMode ? errorMessage : null);
   const submitLabel =
     mode === 'create'
-      ? 'Create Vault'
+      ? 'Create'
       : mode === 'recover'
-        ? 'Recover Vault'
+        ? 'Recover'
         : 'Unlock';
 
   return (
@@ -170,7 +178,7 @@ export function VaultModal({
                 ) : (
                   <>
                     <Copy className="mr-1.5 h-3.5 w-3.5" />
-                    Copy Key
+                    Copy
                   </>
                 )}
               </button>
@@ -180,7 +188,7 @@ export function VaultModal({
                 onClick={onConfirmRecoveryKey}
                 className={primaryButtonClass}
               >
-                Continue
+                Done
               </button>
             </div>
           </div>
@@ -190,7 +198,7 @@ export function VaultModal({
               {mode === 'create'
                 ? 'Enter your current account password to encrypt your vault.'
                 : mode === 'recover'
-                  ? 'Enter your Recovery Key or previous password to re-encrypt this vault with your current password.'
+                  ? 'Enter your Recovery Key or previous password to re-encrypt this vault with your current login password.'
                   : 'Enter your current account password to unlock your vault.'}
             </p>
 
@@ -204,8 +212,8 @@ export function VaultModal({
                   setRecoverySecret(e.target.value);
                   if (error) setError(null);
                 }}
-                placeholder="Recovery Key or Old Password"
-                aria-label="Recovery Key or Old Password"
+                placeholder="Recovery Key or Previous Password"
+                aria-label="Recovery Key or Previous Password"
                 className={`${inputClass} tabular-nums`}
               />
             ) : (

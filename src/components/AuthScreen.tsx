@@ -1,5 +1,6 @@
 import { Moon, Sun } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
+import { getAuthErrorMessage, getUserErrorMessage } from '../lib/errors';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import { Spinner } from './Spinner';
 import type { ThemeMode } from '../types/stash';
@@ -66,11 +67,11 @@ export function AuthScreen({
         if (signInError) {
           onPasswordCleared();
           passwordProvided = false;
-          setError(signInError.message);
+          setError(getAuthErrorMessage(signInError, 'Could not sign in. Please try again.'));
         }
       } else if (currentMode === 'signup') {
         if (password.length < 6) {
-          setError('Password must be at least 6 characters.');
+          setError('Password is too short.');
           return;
         }
         onPasswordProvided(password);
@@ -83,7 +84,7 @@ export function AuthScreen({
         if (signUpError) {
           onPasswordCleared();
           passwordProvided = false;
-          setError(signUpError.message);
+          setError(getAuthErrorMessage(signUpError, 'Could not create your account. Please try again.'));
         } else if (!signUpData.session) {
           onPasswordCleared();
           passwordProvided = false;
@@ -97,13 +98,13 @@ export function AuthScreen({
           }
         );
         if (resetError) {
-          setError(resetError.message);
+          setError(getAuthErrorMessage(resetError, 'Could not send the reset link. Please try again.'));
         } else {
           setNotice('Password reset link sent.');
         }
       } else if (currentMode === 'reset') {
         if (password.length < 6) {
-          setError('Password must be at least 6 characters.');
+          setError('Password is too short.');
           return;
         }
         if (password !== confirmPassword) {
@@ -118,7 +119,7 @@ export function AuthScreen({
         if (updateError) {
           onPasswordCleared();
           passwordProvided = false;
-          setError(updateError.message);
+          setError(getAuthErrorMessage(updateError, 'Could not update your password. Please try again.'));
         } else {
           setNotice('Password updated.');
           onPasswordResetComplete();
@@ -126,7 +127,7 @@ export function AuthScreen({
       }
     } catch (err) {
       if (passwordProvided) onPasswordCleared();
-      setError(err instanceof Error ? err.message : 'Something went wrong.');
+      setError(getUserErrorMessage(err));
     } finally {
       setSubmitting(false);
     }
@@ -145,9 +146,9 @@ export function AuthScreen({
     currentMode === 'signup'
       ? 'Sign Up'
       : currentMode === 'forgot'
-        ? 'Send Link'
+        ? 'Send'
         : currentMode === 'reset'
-          ? 'Update Password'
+          ? 'Reset'
           : 'Sign In';
 
   return (
@@ -273,7 +274,7 @@ export function AuthScreen({
                       onClick={() => switchMode('forgot')}
                       className="rounded-[6px] border border-transparent px-1 py-0.5 transition-colors hover:text-ink focus-visible:border-focus-ring focus-visible:outline-none focus-visible:shadow-none"
                     >
-                      Forgot Password?
+                      Reset Password
                     </button>
                     {allowSignup && (
                       <button
@@ -281,7 +282,7 @@ export function AuthScreen({
                         onClick={() => switchMode('signup')}
                         className="rounded-[6px] border border-transparent px-1 py-0.5 font-medium text-accent-ink transition-opacity hover:opacity-80 focus-visible:border-focus-ring focus-visible:outline-none focus-visible:shadow-none"
                       >
-                        Create Account
+                        Sign Up
                       </button>
                     )}
                   </>
@@ -303,7 +304,7 @@ export function AuthScreen({
                     onClick={() => switchMode('login')}
                     className="mx-auto rounded-[6px] border border-transparent px-1 py-0.5 font-medium text-accent-ink transition-opacity hover:opacity-80 focus-visible:border-focus-ring focus-visible:outline-none focus-visible:shadow-none"
                   >
-                    Back to Sign In
+                    Sign In
                   </button>
                 )}
               </div>

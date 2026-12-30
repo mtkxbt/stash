@@ -8,6 +8,7 @@ import {
   type FormEvent,
 } from 'react';
 import { CURRENCY_CONFIG, formatFileSize } from '../domain/currency';
+import { getUserErrorMessage } from '../lib/errors';
 import {
   calculateWarrantyInfo,
   formatReadableDate,
@@ -179,12 +180,12 @@ export function ItemFormDrawer({
     const isImageByExt = /\.(jpe?g|png|webp|heic|heif)$/i.test(file.name);
 
     if (!ALLOWED_RECEIPT_MIME_TYPES.includes(mime) && !isPdfByExt && !isImageByExt) {
-      setError('Receipts must be an image (JPG, PNG, WebP, HEIC) or PDF.');
+      setError('Receipt must be an image or PDF.');
       return;
     }
 
     if (file.size > MAX_RECEIPT_SIZE_BYTES) {
-      setError('Receipt file must be under 15 MB.');
+      setError('Receipt must be under 15 MB.');
       return;
     }
 
@@ -205,18 +206,18 @@ export function ItemFormDrawer({
 
     const trimmedName = name.trim();
     if (!trimmedName) {
-      setError('Please enter an item name.');
+      setError('Enter an item name.');
       return;
     }
 
     if (!purchaseDate || !/^\d{4}-\d{2}-\d{2}$/.test(purchaseDate)) {
-      setError('Please choose a valid purchase date.');
+      setError('Choose a valid purchase date.');
       return;
     }
 
     const parsedPrice = priceInput.trim() === '' ? 0 : Number(priceInput.replace(/,/g, ''));
     if (!Number.isFinite(parsedPrice) || parsedPrice < 0) {
-      setError('Please enter a valid non-negative price.');
+      setError('Enter a valid price.');
       return;
     }
 
@@ -256,7 +257,7 @@ export function ItemFormDrawer({
       onClose();
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : 'Unable to save this item.'
+        getUserErrorMessage(err, 'Could not save this item. Please try again.')
       );
     } finally {
       setSaving(false);
@@ -660,7 +661,7 @@ export function ItemFormDrawer({
               className="relative inline-flex h-9 w-full items-center justify-center rounded-full border border-accent-border bg-accent px-4 text-sm font-semibold text-on-accent transition-colors hover:bg-accent-hover focus-visible:border-focus-ring focus-visible:outline-none focus-visible:shadow-none disabled:cursor-not-allowed disabled:opacity-60"
             >
               <span className={saving ? 'invisible' : ''}>
-                {activeEditingItem ? 'Save Changes' : 'Save Item'}
+                Save
               </span>
               {saving && (
                 <span className="absolute inset-0 flex items-center justify-center">
